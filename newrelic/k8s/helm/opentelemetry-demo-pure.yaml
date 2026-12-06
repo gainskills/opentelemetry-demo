@@ -67,6 +67,8 @@ default:
     - name: OTEL_METRIC_EXPORT_INTERVAL
       value: "60000" # Unit: ms (60s / 1 min; OTel default). 60s export cycle reduces SDK metric datapoints.
                      # Ref: https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/#periodic-exporting-metricreader
+    - name: KAFKA_CLUSTER_NAME
+      value: otel-demo-kafka
     # --- Optional cost & best-practice settings (uncomment to test; keep in sync across overlays) ---
     - name: OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT
       value: "4095" # Aligns with New Relic's 4,095-char string limit to prevent NrIntegrationError while preserving full SQL queries and URLs.

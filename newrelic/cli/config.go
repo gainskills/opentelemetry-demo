@@ -10,10 +10,10 @@ import (
 const (
 	// NOTE: keep these in sync with newrelic/scripts/common.sh
 	// (OTEL_DEMO_CHART_VERSION / NR_K8S_CHART_VERSION / NRI_BUNDLE_CHART_VERSION). Tracked for de-duplication.
-	OtelDemoChartVersion     = "0.42.6"
-	NrK8sChartVersion        = "0.14.4"
+	OtelDemoChartVersion     = "0.42.8"
+	NrK8sChartVersion        = "0.16.0"
 	NriBundleChartVersion    = "8.0.28"
-	PcgChartVersion          = "2.5.0"
+	PcgChartVersion          = "3.2.2"
 	AgentControlChartVersion = "1.7.20"
 	OtelDemoNamespace        = "opentelemetry-demo"
 	// nri-bundle and PCG run in their own namespace (newrelic) so they share no
