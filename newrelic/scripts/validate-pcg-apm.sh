@@ -61,13 +61,22 @@ check_tls_handshake() {
   "volumes":[{"name":"pcg-ca","configMap":{"name":"$PCG_CA_CONFIGMAP"}}]}}
 EOF
 )
-  local result
-  result=$(kubectl run "pcg-tls-check-$$" -n "$OTEL_DEMO_NAMESPACE" --rm -i --quiet --restart=Never \
-    --image=curlimages/curl:latest --overrides="$overrides" 2>&1 || true)
+  # Read the result from the pod log: "kubectl run -i" returns empty output
+  # when curl exits before kubectl attaches.
+  local pod="pcg-tls-check-$$" phase="" result
+  kubectl run "$pod" -n "$OTEL_DEMO_NAMESPACE" --restart=Never \
+    --image=curlimages/curl:latest --overrides="$overrides" >/dev/null
+  for _ in $(seq 1 30); do
+    phase=$(kubectl get pod "$pod" -n "$OTEL_DEMO_NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+    [ "$phase" = "Succeeded" ] || [ "$phase" = "Failed" ] && break
+    sleep 2
+  done
+  result=$(kubectl logs "$pod" -n "$OTEL_DEMO_NAMESPACE" 2>&1 || true)
+  kubectl delete pod "$pod" -n "$OTEL_DEMO_NAMESPACE" --wait=false >/dev/null 2>&1 || true
   if [ "$result" = "0" ]; then
     echo "  ✓ certificate verified against the demo CA"
   else
-    fail "TLS handshake failed: $result"
+    fail "TLS handshake failed (pod phase: ${phase:-unknown}): $result"
   fi
 }
 
