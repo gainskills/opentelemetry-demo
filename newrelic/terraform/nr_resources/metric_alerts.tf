@@ -194,7 +194,7 @@ resource "newrelic_nrql_alert_condition" "postgres_lock_contention" {
   violation_time_limit_seconds = 259200
 
   nrql {
-    query           = "SELECT max(postgresql.database.locks) FROM Metric WHERE mode = 'AccessExclusiveLock' AND postgresql.database.name = 'astronomy_db' FACET entity.guid"
+    query           = "SELECT max(postgresql.database.locks) FROM Metric WHERE mode = 'AccessExclusiveLock' AND db.namespace = 'astronomy_db' FACET entity.guid"
     data_account_id = var.newrelic_account_id
   }
 
