@@ -946,7 +946,7 @@ spec:
                 }
               }
               EOF
-              printf '.level=FINE\nhandlers=java.util.logging.ConsoleHandler\njava.util.logging.ConsoleHandler.level=FINE\n' > /app/logging.properties
+              printf '.level=INFO\nApp.level=FINE\nhandlers=java.util.logging.ConsoleHandler\njava.util.logging.ConsoleHandler.level=FINE\n' > /app/logging.properties
               javac -cp /agent/newrelic-api.jar:/agent/newrelic.jar /app/App.java -d /app
               java -javaagent:/agent/newrelic.jar \
                    -Dnewrelic.config.file=/dev/null \
@@ -1178,7 +1178,7 @@ spec:
                 }
               }
               EOF
-              printf '.level=FINE\nhandlers=java.util.logging.ConsoleHandler\njava.util.logging.ConsoleHandler.level=FINE\n' > /app/logging.properties
+              printf '.level=INFO\nApp.level=FINE\nhandlers=java.util.logging.ConsoleHandler\njava.util.logging.ConsoleHandler.level=FINE\n' > /app/logging.properties
               javac -cp /agent/newrelic-api.jar:/agent/newrelic.jar /app/App.java -d /app
               java -javaagent:/agent/newrelic.jar \
                    -Dnewrelic.config.file=/dev/null \
@@ -1414,6 +1414,8 @@ spec:
               value: "/agent"
             - name: Logging__LogLevel__Default
               value: "Debug"
+            - name: NEW_RELIC_DISTRIBUTED_TRACING_ENABLED
+              value: "true"
             - name: NEW_RELIC_HOST
               valueFrom:
                 configMapKeyRef:
@@ -1631,6 +1633,8 @@ spec:
               value: "/agent"
             - name: Logging__LogLevel__Default
               value: "Debug"
+            - name: NEW_RELIC_DISTRIBUTED_TRACING_ENABLED
+              value: "true"
             - name: NEW_RELIC_HOST
               valueFrom:
                 configMapKeyRef:

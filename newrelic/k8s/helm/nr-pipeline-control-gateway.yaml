@@ -72,15 +72,14 @@ deployment:
         secretKeyRef:
           name: pcg-tls
           key: tls.key
-
-# Resources for the gateway container
-resources:
-  requests:
-    cpu: 200m
-    memory: 512Mi
-  limits:
-    cpu: 1000m
-    memory: 1024Mi
+  # The chart reads deployment.resources only; a top-level resources key is ignored.
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
 
 # ==============================================================================
 # Pipeline Control Gateway Receivers & Production Endpoints
