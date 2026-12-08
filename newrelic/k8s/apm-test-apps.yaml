@@ -966,6 +966,8 @@ spec:
           env:
             - name: NEW_RELIC_APP_NAME
               value: "apm-java-native"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dnewrelic.config.transaction_tracer.transaction_threshold=0.1"
             - name: GIT_REPOSITORY_URL
               value: "github.com/gainskills/opentelemetry-demo"
             - name: GIT_BRANCH
@@ -1305,6 +1307,7 @@ spec:
               <configuration xmlns="urn:newrelic-config" agentEnabled="true">
                 <service licenseKey="" />
                 <application><name>apm-dotnet-native</name></application>
+                <transactionTracer transactionThreshold="100" explainThreshold="100" />
                 <log level="info" console="true" />
               </configuration>
               EOF
@@ -1349,7 +1352,11 @@ spec:
 
               app.MapGet("/api/slow", async (ILogger<Program> logger) => {
                   logger.LogWarning("C# Native: Processing slow transaction (400ms)");
-                  await Task.Delay(400);
+                  var tx = NewRelic.Api.Agent.NewRelic.GetAgent().CurrentTransaction;
+                  using (tx.RecordDatastoreSegment("Postgres", "orders", "SELECT", "SELECT * FROM orders WHERE id = 1"))
+                  {
+                      await Task.Delay(400);
+                  }
                   return Results.Ok(new { status = "slow", delay = 400 });
               });
 

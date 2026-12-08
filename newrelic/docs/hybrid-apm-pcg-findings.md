@@ -1,6 +1,6 @@
 # New Relic APM agents (native and hybrid) through Pipeline Control Gateway: findings
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 Environment: fork `gainskills/opentelemetry-demo`, branch `experiment/run`, local
 `docker-desktop` cluster, Pipeline Control Gateway (PCG) Helm chart and image **3.2.2**,
 New Relic account 7872735.
@@ -10,6 +10,7 @@ New Relic account 7872735.
 | Question | Answer | Basis |
 |---|---|---|
 | Do native APM agents work through PCG? | **Yes.** All 4 languages send spans, logs and metrics through PCG over TLS | [Live] §5 |
+| Do transaction traces and SQL traces arrive through PCG? | **Not from .NET.** PCG fails to parse the .NET agent's `TransactionTrace` and `SqlTrace` payloads and drops them. Java transaction traces arrive | [Live] [Src] §6 |
 | Do hybrid APM agents work through PCG? | **No** under the acceptance criterion. Spans and logs arrive, but OTel metrics are sent as OTLP to the same host and PCG rejects them (HTTP 501) | [Live] .NET; [Src] Java, Node.js. §4, §5 |
 | Can an OTel Collector or NRDOT replace PCG for APM agents? | **No.** Neither implements the New Relic agent protocol | [Src] §4 |
 | Which PCG version is needed? | **3.2.1 or later.** 2.5.0–3.2.0 record APM span events with the gateway receive time instead of the span start time. 3.2.2 is deployed and the fix is verified for all 8 workloads | [Doc D12] [Live] §6 |
@@ -107,6 +108,7 @@ All 8 workloads (Python, Node.js, Java, .NET × native, hybrid) send to
 | PCG counters | 0 refused spans; 1 refused log record (non-permanent send failure, no error logged) |
 | .NET hybrid OTel metrics | Rejected: agent logs `OTLP export failed with status 501 (NotImplemented)`; PCG logs `Invalid API path` `/v1/metrics` |
 | .NET hybrid, flag only | Agent logs that the EventListener samplers are disabled, so the env flag alone enables hybrid mode |
+| TransactionTrace, SqlTrace (native .NET and Java) | Java: 12 TransactionTrace in 1 hour. .NET: 0 TransactionTrace and 0 SqlTrace; PCG logs unmarshal errors (§6) |
 
 Which hybrid workloads produce OTel signals with the flag only (no OTel code in the apps):
 
@@ -122,7 +124,7 @@ is the only workload that exercises the OTel metrics path.
 
 Agent versions are not pinned (`pip install newrelic`, `npm install newrelic`, Java
 `current`, `dotnet add package NewRelic.Agent`). Recorded: .NET 10.58.0 (2026-12-07),
-Python 13.6.1 (earlier run). Java and Node.js versions were not recorded.
+Java 9.6.0 (2026-12-08), Python 13.6.1 (earlier run). The Node.js version was not recorded.
 
 ### Result per routing option (acceptance criterion applied)
 
@@ -155,6 +157,30 @@ and set aside: it adds a component with its own TLS for one stream. Not built or
   ```
   The behaviour on 2.5.0 was not measured; the bug is documented in [Doc D12].
 - **Python JSON decoding error.** 0 occurrences in both Python pods.
+
+### Known issue: .NET transaction traces and SQL traces are dropped [Live] [Src]
+
+PCG rejects these .NET agent payloads in `nrproprietaryreceiver`, before any processor
+runs. Seen on 3.2.2 here and on 3.2.1 in a production gateway. Not listed in [Doc D12].
+
+| Payload | PCG error (user agent `NewRelic-DotNetAgent/10.58.0.0`) | Receiver frame |
+|---|---|---|
+| `transaction_sample_data` | `invalid TraceDetails type: expected string, got []interface {}` | `TransactionTraceDataTransformer.Unmarshal`, `transactionTraceDataTransformer.go:326` |
+| `sql_trace_data` | `params must be a string` | `SqlTraceDataTransformer.Unmarshal`, `sqlTraceDataTransformer.go:221` |
+
+Cause: the .NET agent always sends the trace details as an inline JSON array and the SQL
+params as an inline JSON object [S21, S22]. The receiver accepts only the base64
+compressed string form, which other agents send by default. The Java agent sends the
+inline form only with `simple_compression=true` [S23]. The .NET agent has no setting to
+change this. Workaround: send .NET apps directly to New Relic; PCG rules then do not apply
+to them.
+
+Check (account 7872735; `TransactionTrace` and `SqlTrace` have no `appName`, so filter on
+`entity.guid`; the GUIDs are apm-dotnet-native and apm-java-native):
+
+```
+FROM SqlTrace, TransactionTrace SELECT count(*) WHERE entity.guid IN ('Nzg3MjczNXxBUE18QVBQTElDQVRJT058NTE0NzQ4NDg3', 'Nzg3MjczNXxBUE18QVBQTElDQVRJT058NTE0NzQ3MjE5') FACET eventType(), entity.guid SINCE 1 hour ago
+```
 
 ### Changes not mentioned in the release notes
 
@@ -202,7 +228,10 @@ Found by comparing 2.5.0 and 3.2.2 charts, image configs and Go build info:
   `NEW_RELIC_OPENTELEMETRY_ENABLED`. Each trusts the demo CA and exits at startup if a
   configured CA bundle is missing. .NET sets `NEW_RELIC_DISTRIBUTED_TRACING_ENABLED=true`
   because its minimal `newrelic.config` leaves distributed tracing, and so span events,
-  off [Src S19].
+  off [Src S19]. `apm-dotnet-native` and `apm-java-native` lower the transaction trace
+  threshold to 100 ms so the 400 ms `/api/slow` produces traces; `apm-dotnet-native` also
+  records a datastore segment with SQL text in `/api/slow` so it produces a SQL trace (§6
+  known issue).
 - `scripts/validate-pcg-apm.sh`: TLS handshake (pod log based), per-workload connect and
   TLS errors, PCG receiver and exporter counters.
 - Limitation: TLS is configured for standalone PCG only, not for PCG managed by Agent
@@ -218,6 +247,8 @@ Found by comparing 2.5.0 and 3.2.2 charts, image configs and Go build info:
 | 4 | Java and Node.js hybrid OTel metrics through PCG | §5 PCG row | No: same host:port as .NET per source | Needs a workload that emits OTel metrics |
 | 5 | .NET: does a separately registered OTel SDK receive the same data? | §3.1 | No (out of scope) | Test with an OTel SDK exporter next to the agent |
 | 6 | Purpose of `pipeline-control-gateway-api` and port 13134 | §6 | No | Ask New Relic |
+| 7 | When will PCG accept the .NET agent's inline trace payloads? | §6 known issue | Yes: .NET traces through PCG | Support ticket to New Relic; after an upgrade, run the §6 check |
+| 8 | Production-only PCG errors for .NET 10.58.0: `Failed to unmarshal stack trace` (`unexpected EOF`), `Failed to un-marshal catGUID`, `rawMessages does not contain enough elements`. Not reproduced here | §6 known issue | No | Included in the ticket to New Relic |
 
 ## References
 
@@ -266,6 +297,14 @@ Node.js agent, `newrelic/node-newrelic@918ef55ea3d1877c42912c6a464673dcc6aa159c`
 - **S20** Log level denylist (`NEW_RELIC_APPLICATION_LOGGING_FORWARDING_LOG_LEVEL_DENYLIST`):
   - `Configuration/DefaultConfiguration.cs#L1880-L1890`: https://github.com/newrelic/newrelic-dotnet-agent/blob/ecc0d483d83beead7d594370da14fd53141fea08/src/Agent/NewRelic/Agent/Core/Configuration/DefaultConfiguration.cs#L1880-L1890
   - `Agent.cs#L541-L546`: https://github.com/newrelic/newrelic-dotnet-agent/blob/ecc0d483d83beead7d594370da14fd53141fea08/src/Agent/NewRelic/Agent/Core/Agent.cs#L541-L546
+
+- **S21** `WireModels/SqlTraceWireModel.cs#L82-L84` (SQL params as an object): https://github.com/newrelic/newrelic-dotnet-agent/blob/ecc0d483d83beead7d594370da14fd53141fea08/src/Agent/NewRelic/Agent/Core/WireModels/SqlTraceWireModel.cs#L82-L84
+- **S22** `WireModels/TransactionTraceWireModel.cs#L35-L36` (trace details as an array): https://github.com/newrelic/newrelic-dotnet-agent/blob/ecc0d483d83beead7d594370da14fd53141fea08/src/Agent/NewRelic/Agent/Core/WireModels/TransactionTraceWireModel.cs#L35-L36
+
+Java agent, `newrelic/newrelic-java-agent@4faa406007b437d43f5cc3dadba5afdbb1d028b9`, path `newrelic-agent/src/main/java/com/newrelic/agent/transport/`:
+- **S23** `simple_compression` sends inline JSON instead of compressed strings:
+  - `DataSenderImpl.java#L489-L492`: https://github.com/newrelic/newrelic-java-agent/blob/4faa406007b437d43f5cc3dadba5afdbb1d028b9/newrelic-agent/src/main/java/com/newrelic/agent/transport/DataSenderImpl.java#L489-L492
+  - `DataSenderWriter.java#L71-L72`: https://github.com/newrelic/newrelic-java-agent/blob/4faa406007b437d43f5cc3dadba5afdbb1d028b9/newrelic-agent/src/main/java/com/newrelic/agent/transport/DataSenderWriter.java#L71-L72
 
 Python agent, `newrelic/newrelic-python-agent@239e9195096b2b435a10e788fc40ae5b4f0f0250`:
 - **S11** `newrelic/core/agent_protocol.py#L554-L555`: https://github.com/newrelic/newrelic-python-agent/blob/239e9195096b2b435a10e788fc40ae5b4f0f0250/newrelic/core/agent_protocol.py#L554-L555
