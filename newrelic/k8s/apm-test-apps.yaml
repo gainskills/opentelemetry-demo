@@ -967,7 +967,7 @@ spec:
             - name: NEW_RELIC_APP_NAME
               value: "apm-java-native"
             - name: JAVA_TOOL_OPTIONS
-              value: "-Dnewrelic.config.transaction_tracer.transaction_threshold=0.1"
+              value: "-Dnewrelic.config.transaction_tracer.transaction_threshold=0.1 -Dnewrelic.config.simple_compression=true"
             - name: GIT_REPOSITORY_URL
               value: "github.com/gainskills/opentelemetry-demo"
             - name: GIT_BRANCH
